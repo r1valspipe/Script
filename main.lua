@@ -1,5 +1,5 @@
 --[[ ═══════════════════════════════════════════════════════════════
-     Unknown Threat v23 — FULLY FIXED
+     Unknown Threat v23 — FINAL (Diagnostics + All Fixes)
      ESP · Aimbot · Hitbox · Prompt · SkillCheck · NoRecoil
      · SPH WeaponStats · Tracker · Radar · Crosshair · Stats · DamageLog
      Key: 123 · Panic: RightShift · Toggle UI: RightControl
@@ -19,7 +19,7 @@ local function getCamera()
     return workspace.CurrentCamera
 end
 
--- [FIX 1] Надёжный поиск скрытого родителя для GUI
+-- [FIX 1] Надёжный поиск скрытого родителя
 local function getHiddenParent()
     local ok, hui = pcall(function() return gethui and gethui() end)
     if ok and hui then return hui end
@@ -142,7 +142,7 @@ local function loadMain()
             DistanceFade = true, CornerRadius = 6,
             BoxTransparency = 1, FillTransparency = 0.6,
             TracerOrigin = "Bottom",
-            RenderInterval = 0.03,
+            RenderInterval = 0,
         },
         Aimbot = {
             Enabled = false, Silent = false,
@@ -171,7 +171,7 @@ local function loadMain()
         DamageLog = { Enabled = true, MaxLines = 8 },
     }
 
-    -- [FIX 2] Правильная проверка Drawing API
+    -- [FIX 2] Проверка Drawing
     local HAS_DRAWING = false
     pcall(function()
         local ok, test = pcall(function() return Drawing.new("Line") end)
@@ -186,11 +186,17 @@ local function loadMain()
     end
 
     -- ═══════════════ UTILS ═══════════════
+    -- [FIX B] Устойчивый w2s
     local function w2s(pos)
         local cam = getCamera()
         if not cam then return Vector2.zero, false end
         local sp, on = cam:WorldToViewportPoint(pos)
-        if on and sp.Z > 0 then return Vector2.new(sp.X, sp.Y), true end
+        if sp.Z > -0.1 then
+            local vp = cam.ViewportSize
+            if sp.X > -vp.X and sp.X < vp.X * 2 and sp.Y > -vp.Y and sp.Y < vp.Y * 2 then
+                return Vector2.new(sp.X, sp.Y), true
+            end
+        end
         return Vector2.zero, false
     end
 
@@ -398,6 +404,41 @@ local function loadMain()
     Players.PlayerAdded:Connect(sync)
     Players.PlayerRemoving:Connect(unsync)
 
+    -- ═══════════════ [DEBUG] ДИАГНОСТИКА ═══════════════
+    -- УДАЛИ ЭТОТ БЛОК ПОСЛЕ ОТЛАДКИ
+    task.spawn(function()
+        task.wait(3)
+        warn("=== UT DIAGNOSTIC ===")
+        warn("HIDDEN:", HIDDEN)
+        warn("Drawing:", typeof(Drawing), HAS_DRAWING and "OK" or "MISSING")
+        local cam = workspace.CurrentCamera
+        warn("Camera:", tostring(cam))
+        if cam then
+            warn("Camera Type:", cam.CameraType.Name)
+            warn("ViewportSize:", tostring(cam.ViewportSize))
+        end
+        warn("Players:", #Players:GetPlayers())
+        for _, p in ipairs(Players:GetPlayers()) do
+            local ch = p.Character
+            local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            warn(string.format("  %s | char=%s hrp=%s hum=%s hp=%s",
+                p.Name, tostring(ch ~= nil), tostring(hrp ~= nil),
+                tostring(hum ~= nil), hum and tostring(hum.Health) or "?"))
+            if hrp and cam then
+                local sp = cam:WorldToViewportPoint(hrp.Position)
+                warn(string.format("    w2s: Z=%.2f sp=(%.1f, %.1f)", sp.Z, sp.X, sp.Y))
+            end
+        end
+        warn("Config.ESP.Enabled:", Config.ESP.Enabled)
+        warn("Config.ESP.UseDrawing:", Config.ESP.UseDrawing)
+        local dn = 0; for _ in pairs(dPool) do dn = dn + 1 end
+        local inr = 0; for _ in pairs(iPool) do inr = inr + 1 end
+        warn("dPool size:", dn, "iPool size:", inr)
+        warn("=== END DIAGNOSTIC ===")
+    end)
+    -- ═══════════════ [/DEBUG] ═══════════════
+
     -- ═══════════════ CORNERS / SKELETON ═══════════════
     local function updateCorners(d, x, y, w, h, color, visible)
         local len = math.min(w, h) * 0.25
@@ -465,7 +506,17 @@ local function loadMain()
         if not cam then return end
         for plr, d in pairs(dPool) do
             local ok, hrp, hum, dist = valid(plr)
-            if not ok then hideAll(d)
+            if not ok then
+                -- [DEBUG] лог причин отсева
+                if plr ~= LP then
+                    local ch = plr.Character
+                    local h2 = ch and ch:FindFirstChildOfClass("Humanoid")
+                    local r2 = ch and ch:FindFirstChild("HumanoidRootPart")
+                    warn("[UT] invalid:", plr.Name, "char=", tostring(ch~=nil),
+                        "hrp=", tostring(r2~=nil), "hum=", tostring(h2~=nil),
+                        "hp=", h2 and tostring(h2.Health) or "?")
+                end
+                hideAll(d)
             else
                 local top, tOn = w2s(hrp.Position + Vector3.new(0, 1.5, 0))
                 local bot, bOn = w2s(hrp.Position - Vector3.new(0, 3, 0))
@@ -636,7 +687,6 @@ local function loadMain()
                     d.holder.Position = UDim2.fromOffset(top.X - w / 2, top.Y)
                     d.holder.Size = UDim2.fromOffset(w, h)
 
-                    -- [FIX 5] Обработка всех стилей в Instance-режиме
                     local style = Config.ESP.BoxStyle
                     if style == "Box" or style == "Corner" or style == "Brackets" then
                         d.box.Visible = true
@@ -715,7 +765,6 @@ local function loadMain()
         return workspace:Raycast(cam.CFrame.Position, (part.Position - cam.CFrame.Position), aimRayParams) == nil
     end
 
-    -- [FIX 3] Живучий getAimTarget
     local function getAimTarget()
         local cam = getCamera()
         if not cam then return nil end
@@ -777,7 +826,6 @@ local function loadMain()
         return best
     end
 
-    -- [FIX 4] Безопасный getAimPosition
     local function getAimPosition(target)
         if not target or not target.Parent then return nil end
         local ch = target.Character
@@ -862,7 +910,10 @@ local function loadMain()
         fovCircle.Visible = false
     end
 
-    RunService.RenderStepped:Connect(function(dt)
+    -- [FIX C] BindToRenderStep с приоритетом ПОСЛЕ камеры
+    local AIM_STEP_NAME = "UT_Aimbot_Step"
+    pcall(function() RunService:UnbindFromRenderStep(AIM_STEP_NAME) end)
+    RunService:BindToRenderStep(AIM_STEP_NAME, Enum.RenderPriority.Camera.Value + 1, function(dt)
         if fovCircle then
             local cam = getCamera()
             if cam then
@@ -892,7 +943,8 @@ local function loadMain()
                 if Config.Aimbot.DistanceSmooth then
                     smooth = smooth * math.clamp((targetPos - cam.CFrame.Position).Magnitude / 100, 0.5, 2)
                 end
-                cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, targetPos), math.clamp(smooth, 0.01, 1))
+                local newCF = CFrame.new(cam.CFrame.Position, targetPos)
+                cam.CFrame = cam.CFrame:Lerp(newCF, math.clamp(smooth, 0.01, 1))
             end
         end
     end)
@@ -1528,14 +1580,10 @@ local function loadMain()
     end
     hookDamage()
 
-    -- ═══════════════ RENDER LOOP ═══════════════
-    local acc = 0
+    -- ═══════════════ RENDER LOOP (ESP/Tracker/Radar) ═══════════════
     RunService.RenderStepped:Connect(function(dt)
         updateStats(dt)
         updateCrosshair()
-        acc = acc + dt
-        if acc < Config.ESP.RenderInterval then return end
-        acc = 0
         if Config.ESP.Enabled then
             if Config.ESP.UseDrawing then renderDrawing() else renderInstance() end
         end
@@ -1551,299 +1599,335 @@ local function loadMain()
         Misc = Window:AddTab("Misc", "settings"),
     }
 
-    -- ── ESP ──
-    local EspBox = Tabs.ESP:AddLeftGroupbox("Visuals")
-    EspBox:AddToggle("esp_en", { Text = "ESP Enabled", Default = true,
-        Callback = function(v) Config.ESP.Enabled = v end })
-    EspBox:AddDropdown("esp_style", { Text = "Box Style", Default = "Box",
-        Values = { "Box", "Corner", "Filled", "Circle", "Brackets" },
-        Callback = function(v) Config.ESP.BoxStyle = v end })
-    EspBox:AddLabel("Visible Color"):AddColorPicker("esp_vc", {
-        Default = Color3.fromRGB(0, 255, 120),
-        Callback = function(c) Config.ESP.VisibleColor = c end })
-    EspBox:AddLabel("Hidden Color"):AddColorPicker("esp_hc", {
-        Default = Color3.fromRGB(255, 60, 60),
-        Callback = function(c) Config.ESP.HiddenColor = c end })
-    EspBox:AddToggle("esp_hp", { Text = "Show Health", Default = true,
-        Callback = function(v) Config.ESP.ShowHealth = v end })
-    EspBox:AddToggle("esp_nm", { Text = "Show Name", Default = true,
-        Callback = function(v) Config.ESP.ShowName = v end })
-    EspBox:AddToggle("esp_dist_t", { Text = "Show Distance", Default = true,
-        Callback = function(v) Config.ESP.ShowDistance = v end })
-    EspBox:AddToggle("esp_skel", { Text = "Skeleton", Default = true,
-        Callback = function(v) Config.ESP.ShowSkeleton = v end })
-    EspBox:AddToggle("esp_head", { Text = "Head Dot", Default = true,
-        Callback = function(v) Config.ESP.ShowHeadDot = v end })
-    EspBox:AddToggle("esp_tracer", { Text = "Tracer Lines", Default = false,
-        Callback = function(v) Config.ESP.ShowTracer = v end })
-    EspBox:AddDropdown("esp_tracer_origin", { Text = "Tracer Origin", Default = "Bottom",
-        Values = { "Bottom", "Center" },
-        Callback = function(v) Config.ESP.TracerOrigin = v end })
-    EspBox:AddToggle("esp_viewdir", { Text = "View Direction", Default = false,
-        Callback = function(v) Config.ESP.ShowViewDir = v end })
-    EspBox:AddToggle("esp_speed", { Text = "Show Speed", Default = false,
-        Callback = function(v) Config.ESP.ShowSpeed = v end })
-    EspBox:AddToggle("esp_weapon", { Text = "Show Weapon", Default = true,
-        Callback = function(v) Config.ESP.ShowWeapon = v end })
-    EspBox:AddToggle("esp_fade", { Text = "Distance Fade", Default = true,
-        Callback = function(v) Config.ESP.DistanceFade = v end })
+    -- [FIX A] Безопасное создание Groupbox
+    local function safeGroupbox(tab, name, side)
+        local ok, gb = pcall(function()
+            if side == "left" then return tab:AddLeftGroupbox(name)
+            else return tab:AddRightGroupbox(name) end
+        end)
+        if ok and gb then return gb end
+        warn("[UT] Groupbox failed:", name, side)
+        ok, gb = pcall(function() return tab:AddLeftGroupbox(name .. "_fb") end)
+        if ok and gb then return gb end
+        return nil
+    end
 
-    local EspRight = Tabs.ESP:AddRightGroupbox("Settings")
-    EspRight:AddToggle("esp_inv", { Text = "Show Inventory", Default = false,
-        Callback = function(v) Config.ESP.ShowInventory = v end })
-    EspRight:AddSlider("esp_invmax", { Text = "Max Inventory Lines", Default = 10, Min = 1, Max = 30,
-        Rounding = 0, Suffix = " lines",
-        Callback = function(v) Config.ESP.MaxInvLines = v end })
-    EspRight:AddInput("esp_filter", { Text = "Filter Inventory (comma)", Default = "",
-        Placeholder = "Beans, Water", Finished = false,
-        Callback = function(v) Config.ESP.InventoryFilter = v end })
-    EspRight:AddDropdown("esp_font", { Text = "ESP Font", Default = "GothamBold",
-        Values = { "GothamBold", "Gotham", "Code", "Arial", "SourceSans", "SourceSansBold", "Cartoon", "Fantasy", "Sci-Fi" },
-        Callback = function(v) Config.ESP.Font = Enum.Font[v] end })
-    EspRight:AddSlider("esp_dist", { Text = "Max Distance", Default = 2000, Min = 0, Max = 5000,
-        Rounding = 0, Suffix = " studs",
-        Callback = function(v) Config.ESP.MaxDistance = v end })
-    EspRight:AddSlider("esp_rad", { Text = "Corner Radius", Default = 6, Min = 0, Max = 20,
-        Rounding = 0, Suffix = " px",
-        Callback = function(v) Config.ESP.CornerRadius = v end })
-    EspRight:AddSlider("esp_fill_trans", { Text = "Fill Transparency", Default = 0.6, Min = 0, Max = 1,
-        Rounding = 1, Suffix = " alpha",
-        Callback = function(v) Config.ESP.FillTransparency = v end })
-    EspRight:AddToggle("esp_corner_mode", { Text = "Instance Mode (UICorner)", Default = false,
-        Callback = function(v)
-            Config.ESP.UseDrawing = not v
-            for _, d in pairs(dPool) do
-                for k, o in pairs(d) do
-                    if k == "skeleton" or k == "corners" then
-                        for _, l in pairs(o) do pcall(function() l:Remove() end) end
-                    else
-                        pcall(function() o:Remove() end)
+    -- ── ESP ──
+    local EspBox = safeGroupbox(Tabs.ESP, "Visuals", "left")
+    if EspBox then
+        EspBox:AddToggle("esp_en", { Text = "ESP Enabled", Default = true,
+            Callback = function(v)
+                Config.ESP.Enabled = v
+                if v then
+                    if Config.ESP.UseDrawing then renderDrawing() else renderInstance() end
+                end
+            end })
+        EspBox:AddDropdown("esp_style", { Text = "Box Style", Default = "Box",
+            Values = { "Box", "Corner", "Filled", "Circle", "Brackets" },
+            Callback = function(v) Config.ESP.BoxStyle = v end })
+        EspBox:AddLabel("Visible Color"):AddColorPicker("esp_vc", {
+            Default = Color3.fromRGB(0, 255, 120),
+            Callback = function(c) Config.ESP.VisibleColor = c end })
+        EspBox:AddLabel("Hidden Color"):AddColorPicker("esp_hc", {
+            Default = Color3.fromRGB(255, 60, 60),
+            Callback = function(c) Config.ESP.HiddenColor = c end })
+        EspBox:AddToggle("esp_hp", { Text = "Show Health", Default = true,
+            Callback = function(v) Config.ESP.ShowHealth = v end })
+        EspBox:AddToggle("esp_nm", { Text = "Show Name", Default = true,
+            Callback = function(v) Config.ESP.ShowName = v end })
+        EspBox:AddToggle("esp_dist_t", { Text = "Show Distance", Default = true,
+            Callback = function(v) Config.ESP.ShowDistance = v end })
+        EspBox:AddToggle("esp_skel", { Text = "Skeleton", Default = true,
+            Callback = function(v) Config.ESP.ShowSkeleton = v end })
+        EspBox:AddToggle("esp_head", { Text = "Head Dot", Default = true,
+            Callback = function(v) Config.ESP.ShowHeadDot = v end })
+        EspBox:AddToggle("esp_tracer", { Text = "Tracer Lines", Default = false,
+            Callback = function(v) Config.ESP.ShowTracer = v end })
+        EspBox:AddDropdown("esp_tracer_origin", { Text = "Tracer Origin", Default = "Bottom",
+            Values = { "Bottom", "Center" },
+            Callback = function(v) Config.ESP.TracerOrigin = v end })
+        EspBox:AddToggle("esp_viewdir", { Text = "View Direction", Default = false,
+            Callback = function(v) Config.ESP.ShowViewDir = v end })
+        EspBox:AddToggle("esp_speed", { Text = "Show Speed", Default = false,
+            Callback = function(v) Config.ESP.ShowSpeed = v end })
+        EspBox:AddToggle("esp_weapon", { Text = "Show Weapon", Default = true,
+            Callback = function(v) Config.ESP.ShowWeapon = v end })
+        EspBox:AddToggle("esp_fade", { Text = "Distance Fade", Default = true,
+            Callback = function(v) Config.ESP.DistanceFade = v end })
+    end
+
+    local EspRight = safeGroupbox(Tabs.ESP, "Settings", "right")
+    if EspRight then
+        EspRight:AddToggle("esp_inv", { Text = "Show Inventory", Default = false,
+            Callback = function(v) Config.ESP.ShowInventory = v end })
+        EspRight:AddSlider("esp_invmax", { Text = "Max Inventory Lines", Default = 10, Min = 1, Max = 30,
+            Rounding = 0, Suffix = " lines",
+            Callback = function(v) Config.ESP.MaxInvLines = v end })
+        EspRight:AddInput("esp_filter", { Text = "Filter Inventory (comma)", Default = "",
+            Placeholder = "Beans, Water", Finished = false,
+            Callback = function(v) Config.ESP.InventoryFilter = v end })
+        EspRight:AddDropdown("esp_font", { Text = "ESP Font", Default = "GothamBold",
+            Values = { "GothamBold", "Gotham", "Code", "Arial", "SourceSans", "SourceSansBold", "Cartoon", "Fantasy", "Sci-Fi" },
+            Callback = function(v) Config.ESP.Font = Enum.Font[v] end })
+        EspRight:AddSlider("esp_dist", { Text = "Max Distance", Default = 2000, Min = 0, Max = 5000,
+            Rounding = 0, Suffix = " studs",
+            Callback = function(v) Config.ESP.MaxDistance = v end })
+        EspRight:AddSlider("esp_rad", { Text = "Corner Radius", Default = 6, Min = 0, Max = 20,
+            Rounding = 0, Suffix = " px",
+            Callback = function(v) Config.ESP.CornerRadius = v end })
+        EspRight:AddSlider("esp_fill_trans", { Text = "Fill Transparency", Default = 0.6, Min = 0, Max = 1,
+            Rounding = 1, Suffix = " alpha",
+            Callback = function(v) Config.ESP.FillTransparency = v end })
+        EspRight:AddToggle("esp_corner_mode", { Text = "Instance Mode (UICorner)", Default = false,
+            Callback = function(v)
+                Config.ESP.UseDrawing = not v
+                for _, d in pairs(dPool) do
+                    for k, o in pairs(d) do
+                        if k == "skeleton" or k == "corners" then
+                            for _, l in pairs(o) do pcall(function() l:Remove() end) end
+                        else
+                            pcall(function() o:Remove() end)
+                        end
                     end
                 end
-            end
-            dPool = {}
-            for _, i in pairs(iPool) do i.holder:Destroy() end
-            iPool = {}
-            for _, p in ipairs(Players:GetPlayers()) do sync(p) end
-            if Config.ESP.Enabled then
-                if Config.ESP.UseDrawing then renderDrawing() else renderInstance() end
-            end
-        end })
+                dPool = {}
+                for _, i in pairs(iPool) do i.holder:Destroy() end
+                iPool = {}
+                for _, p in ipairs(Players:GetPlayers()) do sync(p) end
+                if Config.ESP.Enabled then
+                    if Config.ESP.UseDrawing then renderDrawing() else renderInstance() end
+                end
+            end })
+    end
 
     -- ── Combat ──
-    local AimBox = Tabs.Combat:AddLeftGroupbox("Aimbot")
-    AimBox:AddToggle("aim_en", { Text = "Aimbot", Default = false,
-        Callback = function(v) Config.Aimbot.Enabled = v end })
-    AimBox:AddToggle("aim_silent", { Text = "Silent Aim (SPH)", Default = false,
-        Callback = function(v) Config.Aimbot.Silent = v end })
-    AimBox:AddKeyPicker("aim_key", { Text = "Aim Key", Default = "Q", Mode = "Hold",
-        Callback = function(k) pcall(function() Config.Aimbot.AimKey = Enum.KeyCode[k] end) end })
-    AimBox:AddDropdown("aim_mode", { Text = "Aim Mode", Default = "Hold",
-        Values = { "Hold", "Toggle" },
-        Callback = function(v) Config.Aimbot.AimMode = v end })
-    AimBox:AddDropdown("aim_priority", { Text = "Priority", Default = "FOV",
-        Values = { "FOV", "Distance", "HP" },
-        Callback = function(v) Config.Aimbot.Priority = v end })
-    AimBox:AddDropdown("aim_part", { Text = "Target Part", Default = "Head",
-        Values = { "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso" },
-        Callback = function(v) Config.Aimbot.TargetPart = v end })
-    AimBox:AddToggle("aim_sticky", { Text = "Sticky Target", Default = true,
-        Callback = function(v) Config.Aimbot.Sticky = v end })
-    AimBox:AddToggle("aim_pred", { Text = "Prediction", Default = true,
-        Callback = function(v) Config.Aimbot.Prediction = v end })
-    AimBox:AddSlider("aim_bspeed", { Text = "Bullet Speed", Default = 1500, Min = 100, Max = 5000,
-        Rounding = 0, Suffix = " studs/s",
-        Callback = function(v) Config.Aimbot.BulletSpeed = v end })
-    AimBox:AddToggle("aim_hum", { Text = "Humanize (jitter)", Default = true,
-        Callback = function(v) Config.Aimbot.Humanize = v end })
-    AimBox:AddSlider("aim_jit", { Text = "Jitter Amount", Default = 0.5, Min = 0, Max = 3,
-        Rounding = 1, Callback = function(v) Config.Aimbot.Jitter = v end })
-    AimBox:AddToggle("aim_distsmooth", { Text = "Distance-based Smoothness", Default = true,
-        Callback = function(v) Config.Aimbot.DistanceSmooth = v end })
-    AimBox:AddToggle("aim_team", { Text = "Team Check", Default = true,
-        Callback = function(v) Config.Aimbot.TeamCheck = v end })
-    AimBox:AddToggle("aim_vis", { Text = "Visible Only", Default = true,
-        Callback = function(v) Config.Aimbot.VisibleOnly = v end })
-    AimBox:AddSlider("aim_smooth", { Text = "Smoothness", Default = 0.15, Min = 0.01, Max = 1,
-        Rounding = 2, Callback = function(v) Config.Aimbot.Smoothness = v end })
-    AimBox:AddSlider("aim_fov", { Text = "FOV", Default = 250, Min = 10, Max = 800,
-        Rounding = 0, Suffix = " px",
-        Callback = function(v) Config.Aimbot.FOV = v end })
-    AimBox:AddToggle("aim_fovshow", { Text = "Show FOV Circle", Default = true,
-        Callback = function(v) Config.Aimbot.ShowFOV = v end })
-    AimBox:AddLabel("FOV Color"):AddColorPicker("aim_fovc", {
-        Default = Color3.fromRGB(255, 255, 255),
-        Callback = function(c) Config.Aimbot.FOVColor = c end })
-    AimBox:AddToggle("aim_ignore", { Text = "Ignore Friends", Default = true,
-        Callback = function(v) Config.Aimbot.IgnoreFriends = v end })
-    AimBox:AddInput("aim_friends", { Text = "Friend List (comma)", Default = "",
-        Placeholder = "Architect, Noob123", Finished = false,
-        Callback = function(v) Config.Aimbot.FriendList = v end })
+    local AimBox = safeGroupbox(Tabs.Combat, "Aimbot", "left")
+    if AimBox then
+        AimBox:AddToggle("aim_en", { Text = "Aimbot", Default = false,
+            Callback = function(v) Config.Aimbot.Enabled = v end })
+        AimBox:AddToggle("aim_silent", { Text = "Silent Aim (SPH)", Default = false,
+            Callback = function(v) Config.Aimbot.Silent = v end })
+        AimBox:AddKeyPicker("aim_key", { Text = "Aim Key", Default = "Q", Mode = "Hold",
+            Callback = function(k) pcall(function() Config.Aimbot.AimKey = Enum.KeyCode[k] end) end })
+        AimBox:AddDropdown("aim_mode", { Text = "Aim Mode", Default = "Hold",
+            Values = { "Hold", "Toggle" },
+            Callback = function(v) Config.Aimbot.AimMode = v end })
+        AimBox:AddDropdown("aim_priority", { Text = "Priority", Default = "FOV",
+            Values = { "FOV", "Distance", "HP" },
+            Callback = function(v) Config.Aimbot.Priority = v end })
+        AimBox:AddDropdown("aim_part", { Text = "Target Part", Default = "Head",
+            Values = { "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso" },
+            Callback = function(v) Config.Aimbot.TargetPart = v end })
+        AimBox:AddToggle("aim_sticky", { Text = "Sticky Target", Default = true,
+            Callback = function(v) Config.Aimbot.Sticky = v end })
+        AimBox:AddToggle("aim_pred", { Text = "Prediction", Default = true,
+            Callback = function(v) Config.Aimbot.Prediction = v end })
+        AimBox:AddSlider("aim_bspeed", { Text = "Bullet Speed", Default = 1500, Min = 100, Max = 5000,
+            Rounding = 0, Suffix = " studs/s",
+            Callback = function(v) Config.Aimbot.BulletSpeed = v end })
+        AimBox:AddToggle("aim_hum", { Text = "Humanize (jitter)", Default = true,
+            Callback = function(v) Config.Aimbot.Humanize = v end })
+        AimBox:AddSlider("aim_jit", { Text = "Jitter Amount", Default = 0.5, Min = 0, Max = 3,
+            Rounding = 1, Callback = function(v) Config.Aimbot.Jitter = v end })
+        AimBox:AddToggle("aim_distsmooth", { Text = "Distance-based Smoothness", Default = true,
+            Callback = function(v) Config.Aimbot.DistanceSmooth = v end })
+        AimBox:AddToggle("aim_team", { Text = "Team Check", Default = true,
+            Callback = function(v) Config.Aimbot.TeamCheck = v end })
+        AimBox:AddToggle("aim_vis", { Text = "Visible Only", Default = true,
+            Callback = function(v) Config.Aimbot.VisibleOnly = v end })
+        AimBox:AddSlider("aim_smooth", { Text = "Smoothness", Default = 0.15, Min = 0.01, Max = 1,
+            Rounding = 2, Callback = function(v) Config.Aimbot.Smoothness = v end })
+        AimBox:AddSlider("aim_fov", { Text = "FOV", Default = 250, Min = 10, Max = 800,
+            Rounding = 0, Suffix = " px",
+            Callback = function(v) Config.Aimbot.FOV = v end })
+        AimBox:AddToggle("aim_fovshow", { Text = "Show FOV Circle", Default = true,
+            Callback = function(v) Config.Aimbot.ShowFOV = v end })
+        AimBox:AddLabel("FOV Color"):AddColorPicker("aim_fovc", {
+            Default = Color3.fromRGB(255, 255, 255),
+            Callback = function(c) Config.Aimbot.FOVColor = c end })
+        AimBox:AddToggle("aim_ignore", { Text = "Ignore Friends", Default = true,
+            Callback = function(v) Config.Aimbot.IgnoreFriends = v end })
+        AimBox:AddInput("aim_friends", { Text = "Friend List (comma)", Default = "",
+            Placeholder = "Architect, Noob123", Finished = false,
+            Callback = function(v) Config.Aimbot.FriendList = v end })
+    end
 
-    local HitBox = Tabs.Combat:AddRightGroupbox("Hitbox")
-    HitBox:AddToggle("hb_en", { Text = "Hitbox Expander", Default = false,
-        Callback = function(v)
-            Config.Hitbox.Enabled = v
-            if v then StartHitbox() else StopHitbox() end
-        end })
-    HitBox:AddSlider("hb_size", { Text = "Hitbox Size", Default = 5, Min = 1, Max = 20,
-        Rounding = 0, Suffix = " studs",
-        Callback = function(v) Config.Hitbox.Size = v end })
+    local HitBox = safeGroupbox(Tabs.Combat, "Hitbox", "right")
+    if HitBox then
+        HitBox:AddToggle("hb_en", { Text = "Hitbox Expander", Default = false,
+            Callback = function(v)
+                Config.Hitbox.Enabled = v
+                if v then StartHitbox() else StopHitbox() end
+            end })
+        HitBox:AddSlider("hb_size", { Text = "Hitbox Size", Default = 5, Min = 1, Max = 20,
+            Rounding = 0, Suffix = " studs",
+            Callback = function(v) Config.Hitbox.Size = v end })
+    end
 
     -- ── Visual ──
-    local OverBox = Tabs.Visual:AddLeftGroupbox("Overlay")
-    OverBox:AddToggle("vis_tracker", { Text = "Player Tracker", Default = true,
-        Callback = function(v) Config.Tracker.Enabled = v end })
-    OverBox:AddToggle("vis_radar", { Text = "Radar", Default = false,
-        Callback = function(v) Config.Radar.Enabled = v end })
-    OverBox:AddSlider("vis_radar_size", { Text = "Radar Size", Default = 150, Min = 100, Max = 300,
-        Rounding = 0, Suffix = " px",
-        Callback = function(v) Config.Radar.Size = v end })
-    OverBox:AddSlider("vis_radar_range", { Text = "Radar Range", Default = 300, Min = 50, Max = 1000,
-        Rounding = 0, Suffix = " studs",
-        Callback = function(v) Config.Radar.Range = v end })
-    OverBox:AddToggle("vis_cross", { Text = "Custom Crosshair", Default = false,
-        Callback = function(v) Config.Crosshair.Enabled = v end })
-    OverBox:AddSlider("vis_cross_size", { Text = "Crosshair Size", Default = 10, Min = 4, Max = 30,
-        Rounding = 0, Suffix = " px",
-        Callback = function(v) Config.Crosshair.Size = v end })
-    OverBox:AddLabel("Crosshair Color"):AddColorPicker("vis_cross_col", {
-        Default = Color3.fromRGB(255, 255, 255),
-        Callback = function(c) Config.Crosshair.Color = c end })
-    OverBox:AddToggle("vis_stats", { Text = "FPS / Ping Stats", Default = true,
-        Callback = function(v) Config.Stats.Enabled = v end })
-    OverBox:AddToggle("vis_dmg", { Text = "Damage Log", Default = true,
-        Callback = function(v) Config.DamageLog.Enabled = v end })
+    local OverBox = safeGroupbox(Tabs.Visual, "Overlay", "left")
+    if OverBox then
+        OverBox:AddToggle("vis_tracker", { Text = "Player Tracker", Default = true,
+            Callback = function(v) Config.Tracker.Enabled = v end })
+        OverBox:AddToggle("vis_radar", { Text = "Radar", Default = false,
+            Callback = function(v) Config.Radar.Enabled = v end })
+        OverBox:AddSlider("vis_radar_size", { Text = "Radar Size", Default = 150, Min = 100, Max = 300,
+            Rounding = 0, Suffix = " px",
+            Callback = function(v) Config.Radar.Size = v end })
+        OverBox:AddSlider("vis_radar_range", { Text = "Radar Range", Default = 300, Min = 50, Max = 1000,
+            Rounding = 0, Suffix = " studs",
+            Callback = function(v) Config.Radar.Range = v end })
+        OverBox:AddToggle("vis_cross", { Text = "Custom Crosshair", Default = false,
+            Callback = function(v) Config.Crosshair.Enabled = v end })
+        OverBox:AddSlider("vis_cross_size", { Text = "Crosshair Size", Default = 10, Min = 4, Max = 30,
+            Rounding = 0, Suffix = " px",
+            Callback = function(v) Config.Crosshair.Size = v end })
+        OverBox:AddLabel("Crosshair Color"):AddColorPicker("vis_cross_col", {
+            Default = Color3.fromRGB(255, 255, 255),
+            Callback = function(c) Config.Crosshair.Color = c end })
+        OverBox:AddToggle("vis_stats", { Text = "FPS / Ping Stats", Default = true,
+            Callback = function(v) Config.Stats.Enabled = v end })
+        OverBox:AddToggle("vis_dmg", { Text = "Damage Log", Default = true,
+            Callback = function(v) Config.DamageLog.Enabled = v end })
+    end
 
-    local CamBox = Tabs.Visual:AddRightGroupbox("Camera")
-    CamBox:AddToggle("vis_fullbright", { Text = "Fullbright", Default = false,
-        Callback = function(v)
-            Config.Visual.Fullbright = v
-            if v then
-                Lighting.Ambient = Color3.new(1, 1, 1)
-                Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
-                Lighting.Brightness = 2
-                Lighting.ClockTime = 14
-                Lighting.FogEnd = 1e6
-                Lighting.GlobalShadows = false
-            end
-        end })
-    CamBox:AddSlider("vis_zoom", { Text = "Camera FOV", Default = 70, Min = 30, Max = 120,
-        Rounding = 0, Suffix = "°",
-        Callback = function(v)
-            Config.Visual.Zoom = v
-            local cam = getCamera()
-            if cam and not Config.Visual.ThirdPerson then cam.FieldOfView = v end
-        end })
-    CamBox:AddToggle("vis_third", { Text = "Third Person", Default = false,
-        Callback = function(v)
-            Config.Visual.ThirdPerson = v
-            local cam = getCamera()
-            if v then
-                LP.CameraMaxZoomDistance = 20
-                LP.CameraMinZoomDistance = 20
-                if cam then cam.FieldOfView = Config.Visual.Zoom end
-            else
-                LP.CameraMaxZoomDistance = 128
-                LP.CameraMinZoomDistance = 0.5
-                if cam then cam.FieldOfView = 70 end
-            end
-        end })
+    local CamBox = safeGroupbox(Tabs.Visual, "Camera", "right")
+    if CamBox then
+        CamBox:AddToggle("vis_fullbright", { Text = "Fullbright", Default = false,
+            Callback = function(v)
+                Config.Visual.Fullbright = v
+                if v then
+                    Lighting.Ambient = Color3.new(1, 1, 1)
+                    Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+                    Lighting.Brightness = 2
+                    Lighting.ClockTime = 14
+                    Lighting.FogEnd = 1e6
+                    Lighting.GlobalShadows = false
+                end
+            end })
+        CamBox:AddSlider("vis_zoom", { Text = "Camera FOV", Default = 70, Min = 30, Max = 120,
+            Rounding = 0, Suffix = "°",
+            Callback = function(v)
+                Config.Visual.Zoom = v
+                local cam = getCamera()
+                if cam and not Config.Visual.ThirdPerson then cam.FieldOfView = v end
+            end })
+        CamBox:AddToggle("vis_third", { Text = "Third Person", Default = false,
+            Callback = function(v)
+                Config.Visual.ThirdPerson = v
+                local cam = getCamera()
+                if v then
+                    LP.CameraMaxZoomDistance = 20
+                    LP.CameraMinZoomDistance = 20
+                    if cam then cam.FieldOfView = Config.Visual.Zoom end
+                else
+                    LP.CameraMaxZoomDistance = 128
+                    LP.CameraMinZoomDistance = 0.5
+                    if cam then cam.FieldOfView = 70 end
+                end
+            end })
+    end
 
-    local PresetBox = Tabs.Visual:AddLeftGroupbox("Presets")
-    PresetBox:AddButton({ Text = "Legit (subtle)", Func = function()
-        Config.Aimbot.Silent = false
-        Config.Aimbot.Smoothness = 0.08
-        Config.Aimbot.FOV = 120
-        Config.Aimbot.Humanize = true
-        Config.Aimbot.Jitter = 0.8
-        Config.Aimbot.VisibleOnly = true
-        Config.ESP.BoxStyle = "Corner"
-        Config.ESP.ShowSkeleton = false
-        Config.ESP.ShowTracer = false
-        Config.ESP.DistanceFade = true
-        Library:Notify("Preset", "Legit applied", 3)
-    end })
-    PresetBox:AddButton({ Text = "Rage (max)", Func = function()
-        Config.Aimbot.Silent = true
-        Config.Aimbot.Smoothness = 1
-        Config.Aimbot.FOV = 800
-        Config.Aimbot.Humanize = false
-        Config.Aimbot.VisibleOnly = false
-        Config.Aimbot.Prediction = true
-        Config.ESP.BoxStyle = "Filled"
-        Config.ESP.ShowSkeleton = true
-        Config.ESP.ShowTracer = true
-        Config.ESP.DistanceFade = false
-        Library:Notify("Preset", "Rage applied", 3)
-    end })
-    PresetBox:AddButton({ Text = "Streamproof", Func = function()
-        Config.Aimbot.Silent = true
-        Config.Aimbot.Smoothness = 0.3
-        Config.Aimbot.FOV = 200
-        Config.Aimbot.Humanize = true
-        Config.Aimbot.ShowFOV = false
-        Config.ESP.ShowTracer = false
-        Config.ESP.ShowSkeleton = false
-        Config.ESP.ShowInventory = false
-        Config.Crosshair.Enabled = false
-        Config.Tracker.Enabled = false
-        Config.Radar.Enabled = false
-        Config.Stats.Enabled = false
-        Config.DamageLog.Enabled = false
-        Library:Notify("Preset", "Streamproof applied", 3)
-    end })
+    local PresetBox = safeGroupbox(Tabs.Visual, "Presets", "left")
+    if PresetBox then
+        PresetBox:AddButton({ Text = "Legit (subtle)", Func = function()
+            Config.Aimbot.Silent = false
+            Config.Aimbot.Smoothness = 0.08
+            Config.Aimbot.FOV = 120
+            Config.Aimbot.Humanize = true
+            Config.Aimbot.Jitter = 0.8
+            Config.Aimbot.VisibleOnly = true
+            Config.ESP.BoxStyle = "Corner"
+            Config.ESP.ShowSkeleton = false
+            Config.ESP.ShowTracer = false
+            Config.ESP.DistanceFade = true
+            Library:Notify("Preset", "Legit applied", 3)
+        end })
+        PresetBox:AddButton({ Text = "Rage (max)", Func = function()
+            Config.Aimbot.Silent = true
+            Config.Aimbot.Smoothness = 1
+            Config.Aimbot.FOV = 800
+            Config.Aimbot.Humanize = false
+            Config.Aimbot.VisibleOnly = false
+            Config.Aimbot.Prediction = true
+            Config.ESP.BoxStyle = "Filled"
+            Config.ESP.ShowSkeleton = true
+            Config.ESP.ShowTracer = true
+            Config.ESP.DistanceFade = false
+            Library:Notify("Preset", "Rage applied", 3)
+        end })
+        PresetBox:AddButton({ Text = "Streamproof", Func = function()
+            Config.Aimbot.Silent = true
+            Config.Aimbot.Smoothness = 0.3
+            Config.Aimbot.FOV = 200
+            Config.Aimbot.Humanize = true
+            Config.Aimbot.ShowFOV = false
+            Config.ESP.ShowTracer = false
+            Config.ESP.ShowSkeleton = false
+            Config.ESP.ShowInventory = false
+            Config.Crosshair.Enabled = false
+            Config.Tracker.Enabled = false
+            Config.Radar.Enabled = false
+            Config.Stats.Enabled = false
+            Config.DamageLog.Enabled = false
+            Library:Notify("Preset", "Streamproof applied", 3)
+        end })
+    end
 
     -- ── Misc ──
-    local UtilBox = Tabs.Misc:AddLeftGroupbox("Utility")
-    UtilBox:AddToggle("prompt_en", { Text = "Prompt Accelerator", Default = false,
-        Callback = function(v)
-            Config.Prompt.Enabled = v
-            if v then StartPrompt() else StopPrompt() end
-        end })
-    UtilBox:AddSlider("prompt_dur", { Text = "Hold Duration", Default = 0.1, Min = 0, Max = 5,
-        Rounding = 2, Suffix = " s",
-        Callback = function(v)
-            Config.Prompt.Duration = v
-            if Config.Prompt.Enabled then scanPrompts() end
-        end })
-    UtilBox:AddToggle("skill_en", { Text = "SkillCheck Tapper", Default = false,
-        Callback = function(v)
-            Config.SkillCheck.Enabled = v
-            if v then startSkill() else stopSkill() end
-        end })
-    UtilBox:AddSlider("skill_pad", { Text = "SkillCheck Padding", Default = 0, Min = 0, Max = 50,
-        Rounding = 0, Suffix = " px",
-        Callback = function(v) Config.SkillCheck.Padding = v end })
-    UtilBox:AddButton({ Text = "Save Checkpoint (F5)", Func = function() saveCheckpoint() end })
-    UtilBox:AddButton({ Text = "Teleport Checkpoint (T)", Func = function() tpCheckpoint() end })
+    local UtilBox = safeGroupbox(Tabs.Misc, "Utility", "left")
+    if UtilBox then
+        UtilBox:AddToggle("prompt_en", { Text = "Prompt Accelerator", Default = false,
+            Callback = function(v)
+                Config.Prompt.Enabled = v
+                if v then StartPrompt() else StopPrompt() end
+            end })
+        UtilBox:AddSlider("prompt_dur", { Text = "Hold Duration", Default = 0.1, Min = 0, Max = 5,
+            Rounding = 2, Suffix = " s",
+            Callback = function(v)
+                Config.Prompt.Duration = v
+                if Config.Prompt.Enabled then scanPrompts() end
+            end })
+        UtilBox:AddToggle("skill_en", { Text = "SkillCheck Tapper", Default = false,
+            Callback = function(v)
+                Config.SkillCheck.Enabled = v
+                if v then startSkill() else stopSkill() end
+            end })
+        UtilBox:AddSlider("skill_pad", { Text = "SkillCheck Padding", Default = 0, Min = 0, Max = 50,
+            Rounding = 0, Suffix = " px",
+            Callback = function(v) Config.SkillCheck.Padding = v end })
+        UtilBox:AddButton({ Text = "Save Checkpoint (F5)", Func = function() saveCheckpoint() end })
+        UtilBox:AddButton({ Text = "Teleport Checkpoint (T)", Func = function() tpCheckpoint() end })
+    end
 
-    local WeaponBox = Tabs.Misc:AddRightGroupbox("SPH Weapon")
-    WeaponBox:AddToggle("sph_en", { Text = "Enable SPH Patcher", Default = false,
-        Callback = function(v)
-            Config.SPH.Enabled = v
-            if v then
-                local char = LP.Character
-                if char then
-                    for _, c in ipairs(char:GetChildren()) do
-                        if c:IsA("Tool") then patchTool(c) end
+    local WeaponBox = safeGroupbox(Tabs.Misc, "SPH Weapon", "right")
+    if WeaponBox then
+        WeaponBox:AddToggle("sph_en", { Text = "Enable SPH Patcher", Default = false,
+            Callback = function(v)
+                Config.SPH.Enabled = v
+                if v then
+                    local char = LP.Character
+                    if char then
+                        for _, c in ipairs(char:GetChildren()) do
+                            if c:IsA("Tool") then patchTool(c) end
+                        end
                     end
+                else
+                    unhookSPH()
                 end
-            else
-                unhookSPH()
-            end
-        end })
-    WeaponBox:AddToggle("sph_recoil", { Text = "No Recoil (WeaponStats)", Default = true,
-        Callback = function(v) Config.SPH.NoRecoil = v end })
-    WeaponBox:AddToggle("sph_spread", { Text = "No Spread", Default = true,
-        Callback = function(v) Config.SPH.NoSpread = v end })
-    WeaponBox:AddToggle("sph_ammo", { Text = "Infinite Ammo", Default = true,
-        Callback = function(v) Config.SPH.InfiniteAmmo = v end })
-    WeaponBox:AddToggle("norecoil_cam", { Text = "No Recoil (CameraController)", Default = false,
-        Callback = function(v)
-            Config.NoRecoil.Enabled = v
-            if v then applyNoRecoil() else removeNoRecoil() end
-        end })
+            end })
+        WeaponBox:AddToggle("sph_recoil", { Text = "No Recoil (WeaponStats)", Default = true,
+            Callback = function(v) Config.SPH.NoRecoil = v end })
+        WeaponBox:AddToggle("sph_spread", { Text = "No Spread", Default = true,
+            Callback = function(v) Config.SPH.NoSpread = v end })
+        WeaponBox:AddToggle("sph_ammo", { Text = "Infinite Ammo", Default = true,
+            Callback = function(v) Config.SPH.InfiniteAmmo = v end })
+        WeaponBox:AddToggle("norecoil_cam", { Text = "No Recoil (CameraController)", Default = false,
+            Callback = function(v)
+                Config.NoRecoil.Enabled = v
+                if v then applyNoRecoil() else removeNoRecoil() end
+            end })
+    end
 
     local function doPanic()
         Config.ESP.Enabled = false
@@ -1883,13 +1967,16 @@ local function loadMain()
         stopSkill()
         removeNoRecoil()
         unhookSPH()
+        pcall(function() RunService:UnbindFromRenderStep(AIM_STEP_NAME) end)
     end
 
-    local PanicBox = Tabs.Misc:AddLeftGroupbox("Panic")
-    PanicBox:AddButton({ Text = "Panic (RightShift)", Func = function()
-        doPanic()
-        pcall(function() Library:Destroy() end)
-    end })
+    local PanicBox = safeGroupbox(Tabs.Misc, "Panic", "left")
+    if PanicBox then
+        PanicBox:AddButton({ Text = "Panic (RightShift)", Func = function()
+            doPanic()
+            pcall(function() Library:Destroy() end)
+        end })
+    end
 
     -- ═══════════════ MANAGERS ═══════════════
     if okTM and ThemeManager then
